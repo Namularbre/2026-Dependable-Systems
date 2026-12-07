@@ -12,11 +12,16 @@ COPY ["src/MyShop.Domain/MyShop.Domain.csproj", "src/MyShop.Domain/"]
 COPY ["src/MyShop.Application/MyShop.Application.csproj", "src/MyShop.Application/"]
 COPY ["src/MyShop.Infrastructure.Persistence/MyShop.Infrastructure.Persistence.csproj", "src/MyShop.Infrastructure.Persistence/"]
 COPY ["src/MyShop.Web/MyShop.Web.csproj", "src/MyShop.Web/"]
+COPY ["src/MerkleLog.Logging/MerkleLog.Logging.csproj", "src/MerkleLog.Logging/"]
 RUN dotnet restore "src/MyShop.Web/MyShop.Web.csproj"
 COPY src/ src/
 RUN dotnet publish "src/MyShop.Web/MyShop.Web.csproj" -c $BUILD_CONFIGURATION -o /app/publish --no-restore /p:UseAppHost=false
 
 FROM base AS final
+# Disk buffer of the Merkle log provider. Owned by the app user, so a named volume mounted here inherits it.
+USER root
+RUN mkdir -p /var/lib/merkle-log && chown $APP_UID /var/lib/merkle-log
+USER $APP_UID
 WORKDIR /app
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "MyShop.Web.dll"]

@@ -1,3 +1,4 @@
+using MerkleLog.Logging;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpLogging;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -8,12 +9,20 @@ using MyShop.Infrastructure.Persistence.Entities;
 using MyShop.Web.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+var instanceName = builder.Configuration["INSTANCE_NAME"] ?? Environment.MachineName;
 
 builder.Logging.AddSimpleConsole(o =>
 {
     o.IncludeScopes = true;
     o.SingleLine = true;
     o.TimestampFormat = "HH:mm:ss ";
+});
+
+// Audit trail: every log event (filtered by Logging:MerkleLog:LogLevel) is buffered on disk and shipped to the
+// Merkle Log Service, where it becomes tamper-evident. Off while MerkleLog:Url is empty.
+builder.Logging.AddMerkleLog(builder.Configuration.GetSection(MerkleLogOptions.SectionName), o =>
+{
+    if (string.IsNullOrWhiteSpace(o.HostName)) o.HostName = instanceName;
 });
 
 // Hexagon: application core + driven adapter. The web layer itself is the driving adapter.
@@ -43,7 +52,9 @@ builder.Services.AddHttpLogging(o => o.LoggingFields =
     HttpLoggingFields.RequestMethod | HttpLoggingFields.RequestPath |
     HttpLoggingFields.ResponseStatusCode | HttpLoggingFields.Duration);
 
-builder.Services.AddHealthChecks().AddDbContextCheck<ShopDbContext>();
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<ShopDbContext>()
+    .AddCheck<MerkleLogHealthCheck>("merkle-log");
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
@@ -52,7 +63,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 
-builder.Services.AddSingleton(new InstanceInfo(builder.Configuration["INSTANCE_NAME"] ?? Environment.MachineName));
+builder.Services.AddSingleton(new InstanceInfo(instanceName));
 
 var app = builder.Build();
 

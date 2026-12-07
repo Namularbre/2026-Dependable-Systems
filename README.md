@@ -105,6 +105,7 @@ dotnet test
 |---|---|---|
 | `MyShop.Domain.Tests` | Business rules (stock, cart, order placement) | no |
 | `MyShop.Application.Tests` | Use cases, with in-memory fake adapters | no |
+| `MerkleLog.Logging.Tests` | RFC 5424 format, disk buffer (restart, crash, full buffer), retries and idempotent delivery | no |
 | `MyShop.Infrastructure.Tests` | Real Citus via Testcontainers: sharding, audit timestamps, soft delete, checkout, concurrency | **yes** |
 
 ### EF migrations
@@ -125,6 +126,7 @@ src/
   MyShop.Application/                 use cases + ports (interfaces). Depends on Domain only.
   MyShop.Infrastructure.Persistence/  driven adapter: EF Core / PostgreSQL implementation of the ports.
   MyShop.Web/                         driving adapter (MVC controllers + views) and composition root.
+  MerkleLog.Logging/                  reusable ILoggerProvider that ships the logs to the Merkle Log Service.
 tests/
   MyShop.Domain.Tests/  MyShop.Application.Tests/  MyShop.Infrastructure.Tests/
 ```
@@ -186,6 +188,87 @@ Dependencies always point inward: **Web → Application → Domain ← Persisten
 - **GET actions** map domain errors to HTTP status codes: `NotFound` → 404, `Conflict` → 409.
 - **Identity** uses the default Identity UI pages (`/Identity/Account/Login`, `/Register`, …).
 - **Health check:** `GET /health`.
+
+---
+
+## Audit trail: shipping the logs to the Merkle Log Service
+
+MyShop can send its logs to the **Merkle Log Service** (project 14, repository `MerkleTree`), an append-only log
+replicated with Raft whose entries are hashed into a Merkle tree (RFC 9162). Once there, a log line cannot be changed
+or removed without the auditor noticing.
+
+It is done by `src/MerkleLog.Logging`, a reusable `ILoggerProvider` with no dependency on MyShop.
+
+### Turning it on
+
+The provider is **off while `MerkleLog:Url` is empty**. With the MerkleTree compose running on the same machine:
+
+```bash
+export MERKLE_LOG_URL=http://host.docker.internal:8080   # any replica: a follower forwards to the leader
+export MERKLE_WRITER_KEY=<the key whose SHA-256 is Auth__ApiKeys__shop on the log service>
+docker compose up --build
+```
+
+`GET /health` then has a `merkle-log` entry: `Healthy` while logs are delivered, `Degraded` while they wait on disk
+(service down, bad key...) or if some were dropped. It is never `Unhealthy`: the shop keeps selling when the log
+cluster is down.
+
+For `dotnet run`, start `MerkleTree.Api` (Development, port 5148, key `dev-writer-key`), then set
+`MerkleLog__Url=http://localhost:5148`.
+
+### How a log line travels
+
+```
+ILogger.Log ──► RFC 5424 line + sequenceId ──► disk buffer ──► POST /v1/entries ──► committed on a Raft majority
+   (app thread, no network)                 (/var/lib/merkle-log/<host>)  (background, retries)   ──► 201 ──► removed from the buffer
+```
+
+1. **Format.** Each event becomes one RFC 5424 syslog message, the format the spec stores and hashes:
+
+   ```
+   <134>1 2026-12-07T17:14:44.092450Z web1 MyShop.Web 1489 OrderPlaced [meta sequenceId="1"][log@32473 category="MyShop.Application.UseCases.CheckoutService" eventId="1200"][props@32473 OrderId="cb31…" UserId="98f5…" Total="19.99"] Order cb31… placed by user 98f5… for 19.99
+   ```
+
+   `meta sequenceId` is the RFC 5424 §7.3.1 parameter. The template values (`OrderId`, `Total`...) become
+   structured data, so they are covered by the hash. 32473 is the enterprise number reserved for documentation.
+2. **Buffer.** The line is appended to a local file before `Log` returns, so it survives a crash of the app. The
+   file is forced to disk every second. The buffer is split into 4 MiB segments, deleted once shipped.
+3. **Sequence.** Each replica numbers its entries 1, 2, 3... in the order of the file, and the numbering survives
+   restarts. A hole in the numbers of one `source` (`web1/MyShop.Web`) means a lost entry (requirement R6b).
+4. **Delivery.** A background loop sends the entries one by one, in order, with the `X-Api-Key` header. An entry
+   leaves the buffer only after a `201`/`200`, that is once it is committed on a majority of the log replicas.
+5. **Retries.** Network errors, timeouts, `408`, `429` and `5xx` are retried with an exponential backoff
+   (0.5 s → 30 s, with jitter), honouring `Retry-After`. Every retry sends the same `client_id`, so a retry after a
+   lost answer never creates a duplicate. A wrong key (`401`/`403`) or URL (`404`) is retried at the slowest pace.
+6. **Refused entries.** An entry the service refuses (`400`) can never succeed: it is copied to `rejected.log` in
+   the buffer folder and skipped, which leaves a visible gap.
+7. **Full buffer.** Past `MaxBufferBytes` (256 MiB) new entries are dropped, but each one still uses its sequence
+   number, so the loss is visible as a gap rather than silent.
+8. **Shutdown.** The provider keeps sending for up to 5 s; what is left stays on disk and is sent at the next start.
+
+What is shipped is set like any logging provider, under `Logging:MerkleLog:LogLevel`. By default: MyShop's business
+events (`Information` and above), Identity's sign-in events, and warnings and errors from everything else. Request
+logs are not shipped.
+
+### Settings (`MerkleLog` section)
+
+| Key | Default | Purpose |
+|---|---|---|
+| `Url` | empty (off) | Base URL of the log service |
+| `ApiKey` | empty | Writer key, sent in `X-Api-Key`. Use a secret, never a committed file |
+| `SpoolDirectory` | temp folder | Disk buffer; one sub-folder per host. Must be a volume (`/var/lib/merkle-log` in compose) |
+| `HostName` / `AppName` | `INSTANCE_NAME` / `MyShop.Web` | RFC 5424 HOSTNAME and APP-NAME; `source` is `HostName/AppName` |
+| `MaxBufferBytes` | 256 MiB | Largest buffer before entries are dropped |
+| `RequestTimeout` | 10 s | Timeout of one POST |
+| `MinRetryDelay` / `MaxRetryDelay` | 0.5 s / 30 s | Backoff bounds |
+| `ShutdownDrainTimeout` | 5 s | How long the buffer is drained on shutdown |
+
+### Limits
+
+- On a power loss, the last second of entries can be lost before they reach the disk; their numbers are then
+  reused, so this loss is not detected. A crash of the app alone loses nothing.
+- The log service does not check the sequence numbers yet: the gap detection of spec §4.4 belongs to the service
+  or the auditor.
 
 ---
 
@@ -262,5 +345,6 @@ SELECT "Name", "Stock", "IsDeleted", "CreatedAt", "UpdatedAt" FROM "Items";  -- 
 | `Database:MigrateOnStartup` | `false` (`true` in Development) | Migrate and seed when the app starts |
 | `Seed:AdminEmail` / `Seed:AdminPassword` | `admin@myshop.local` / `Admin123!` | Initial admin account |
 | `INSTANCE_NAME` | machine name | Replica name shown in logs, footer and `X-Served-By` |
+| `MerkleLog:*` | off | Shipping the logs to the Merkle Log Service, see [Audit trail](#audit-trail-shipping-the-logs-to-the-merkle-log-service) |
 
 The demo credentials and the `trust` authentication between Citus nodes are for local use only.

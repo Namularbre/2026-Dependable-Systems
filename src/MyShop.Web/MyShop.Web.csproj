@@ -9,6 +9,8 @@
         <ProjectReference Include="..\MyShop.Application\MyShop.Application.csproj"/>
         <!-- Composition root only: the web adapter never uses persistence types outside Program/Infrastructure. -->
         <ProjectReference Include="..\MyShop.Infrastructure.Persistence\MyShop.Infrastructure.Persistence.csproj"/>
+        <!-- Ships the logs to the Merkle Log Service (tamper-evident audit trail). -->
+        <ProjectReference Include="..\MerkleLog.Logging\MerkleLog.Logging.csproj"/>
     </ItemGroup>
 
     <ItemGroup>
