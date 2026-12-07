@@ -27,3 +27,8 @@ images:
   - name: myshop-web
     newName: ghcr.io/namularbre/myshop-web
     newTag: latest
+  # citusdata/citus only exists for amd64. This one is built from source for amd64 and arm64 by the CI
+  # (deploy/citus/Dockerfile, .github/workflows/citus-image.yml). Also used by the wait-for-* init containers.
+  - name: citusdata/citus
+    newName: ghcr.io/namularbre/citus
+    newTag: 13.0.3-pg17
