@@ -3,7 +3,10 @@ USER $APP_UID
 WORKDIR /app
 EXPOSE 8080
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+# The SDK runs on the machine that builds ($BUILDPLATFORM), even for an arm64 image: the app is published as portable
+# IL (UseAppHost=false), so no emulation is needed, and the runtime image above (aspnet) is multi-arch. Both at once:
+#   docker buildx build --platform linux/amd64,linux/arm64 -f src/MyShop.Web/Dockerfile -t <registry>/myshop-web --push .
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 # Restore first, from project files only, so the layer is cached until dependencies change.

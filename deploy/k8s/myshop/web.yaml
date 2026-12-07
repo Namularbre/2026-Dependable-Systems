@@ -1,20 +1,27 @@
-# Three stateless replicas of the web app behind one service (replaces web1-3 + nginx).
+# Three replicas of the web app behind one service (replaces web1-3 + nginx).
 # The service load-balances across ready pods; no sticky sessions are needed because
 # auth cookies and antiforgery tokens use data-protection keys shared through the database.
+#
+# A StatefulSet rather than a Deployment, for the audit trail only: each pod has a stable name
+# (web-0..2), which is the "source" of its entries in the Merkle log, and its own volume for the
+# log buffer. A rescheduled pod gets the same volume back, so the logs it had not delivered yet
+# are sent, and its sequenceId continues: a gap then always means a lost entry.
+# The shop itself stays stateless: any pod serves any request.
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: web
 spec:
   replicas: 3
+  serviceName: web
+  # Start and replace the pods all at once, like a Deployment (they do not depend on each other).
+  podManagementPolicy: Parallel
   selector:
     matchLabels:
       app.kubernetes.io/name: web
-  strategy:
-    rollingUpdate:
-      maxUnavailable: 0
-      maxSurge: 1
+  updateStrategy:
+    type: RollingUpdate
   template:
     metadata:
       labels:
@@ -52,14 +59,15 @@ spec:
       containers:
         - name: web
           image: myshop-web
-          imagePullPolicy: IfNotPresent
+          # The image tag is "latest" (see kustomization.yaml): always pull, so a restart picks up the last build.
+          imagePullPolicy: Always
           ports:
             - name: http
               containerPort: 8080
           env:
             - name: ASPNETCORE_ENVIRONMENT
               value: Production
-            # The pod name (web-<hash>-<id>) shows in logs, the footer and X-Served-By.
+            # The pod name (web-0..2) shows in logs, the footer and X-Served-By, and is the Merkle log source.
             - name: INSTANCE_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: Database__MigrateOnStartup
@@ -72,10 +80,20 @@ spec:
               valueFrom: { secretKeyRef: { name: myshop-credentials, key: POSTGRES_DB } }
             - name: ConnectionStrings__Shop
               value: Host=citus-coordinator;Port=5432;Database=$(POSTGRES_DB);Username=$(POSTGRES_USER);Password=$(POSTGRES_PASSWORD)
-            # Where to ship logs once the app has a Merkle log sink (not read by the app yet).
-            # Same list as merkle-config in deploy/k8s/merkle-log/config.yaml.
-            - name: MerkleLog__Replicas
-              value: "http://log-replica-0.log-replica.merkle-log.svc.cluster.local:7000,http://log-replica-1.log-replica.merkle-log.svc.cluster.local:7000,http://log-replica-2.log-replica.merkle-log.svc.cluster.local:7000"
+            # Audit trail: the logs are shipped to the Merkle Log Service (MerkleTree repo, deploy/k8s),
+            # through its client service; any replica accepts writes and forwards them to the Raft leader.
+            - name: MerkleLog__Url
+              value: http://merkle-log-api.merkle-log.svc.cluster.local
+            # The writer key, from a secret created by hand (never committed), see README.md.
+            # Optional: without it the pods start, the log service answers 401 and the logs wait in
+            # the buffer (/health reports merkle-log Degraded) until the secret exists and the pods restart.
+            - name: MerkleLog__ApiKey
+              valueFrom: { secretKeyRef: { name: merkle-log-writer, key: api-key, optional: true } }
+            - name: MerkleLog__SpoolDirectory
+              value: /var/lib/merkle-log
+          volumeMounts:
+            - name: merkle-spool
+              mountPath: /var/lib/merkle-log
           # /health also checks the database: a replica that cannot reach it leaves the service.
           readinessProbe:
             httpGet: { path: /health, port: http }
@@ -86,6 +104,20 @@ spec:
             tcpSocket: { port: http }
             initialDelaySeconds: 10
             periodSeconds: 10
+      # The app user (UID 1654 in the .NET images) must be able to write the buffer volume.
+      securityContext:
+        fsGroup: 1654
+      # On shutdown the log provider sends what is left for up to 5 s.
+      terminationGracePeriodSeconds: 30
+  # One buffer per pod, kept when the pod is rescheduled. 1 GiB holds the 256 MiB buffer limit with room.
+  volumeClaimTemplates:
+    - metadata:
+        name: merkle-spool
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi
 ---
 apiVersion: v1
 kind: Service

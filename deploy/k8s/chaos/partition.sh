@@ -4,7 +4,7 @@
 #
 #   ./partition.sh                         # default scenario: isolate R3 with its client C3
 #   ./partition.sh log-replica-2 log-client-2
-#   ./partition.sh myshop/web-7f9c-abcde   # namespace/pod for pods outside merkle-log
+#   ./partition.sh myshop/web-2   # namespace/pod for pods outside merkle-log
 set -euo pipefail
 
 pods=("$@")

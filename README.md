@@ -78,8 +78,10 @@ Only one container applies migrations, so the replicas never race each other.
 The same stack, plus the Merkle logging layer (3 log replicas, an independent auditor, synthetic clients) and failure-injection scripts, is in [`deploy/k8s`](deploy/k8s/README.md):
 
 ```bash
-kubectl apply -k deploy/k8s
+kubectl apply -k deploy/k8s          # or only the shop: kubectl apply -k deploy/k8s/myshop (also the ArgoCD path)
 ```
+
+The CI builds the shop image for amd64 and arm64 and publishes it as `ghcr.io/namularbre/myshop-web` (`latest` and `sha-<commit>` on master), which the manifests use.
 
 ---
 

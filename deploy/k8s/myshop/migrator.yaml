@@ -23,7 +23,7 @@ spec:
       containers:
         - name: migrator
           image: myshop-web
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           env:
             - name: INSTANCE_NAME
               value: migrator
