@@ -6,7 +6,7 @@ break it on purpose (crash, partition, tampering, node loss).
 ```
 deploy/k8s/
   kustomization.yaml          whole stack:  kubectl apply -k deploy/k8s
-  myshop/                     namespace myshop: Citus (1 coordinator + 2 workers), migrator Job, web x3, ingress
+  myshop/                     namespace myshop: Citus (1 coordinator + 2 workers), migrator Job, web x3 (StatefulSet), ingress
   merkle-log/                 namespace merkle-log: 3 log replicas, 1 auditor, 3 synthetic clients
   components/partition/       NetworkPolicy that simulates a network partition (used by both namespaces)
   chaos/                      failure-injection scripts (bash)
@@ -18,7 +18,7 @@ deploy/k8s/
  namespace myshop                          namespace merkle-log
  ─────────────────                         ──────────────────────────────────────────────
  Ingress ─► svc/web ─► web x3  ── logs ──► log-replica-0 ◄──┐
-                         │      (future)   log-replica-1 ◄──┼── anti-entropy (Merkle roots)
+                         │                 log-replica-1 ◄──┼── anti-entropy (Merkle roots)
                          ▼                 log-replica-2 ◄──┘
                citus-coordinator               ▲   ▲ STH + proofs
                  │          │                  │   └──────── auditor-0 (independent, own volume)
@@ -56,8 +56,32 @@ only need to follow this contract:
 peers by removing its own entry. The replica image should contain `sh` and `dd` (any
 alpine, debian or busybox base) so that `chaos/tamper.sh` can edit its files.
 
-The web pods already receive the same list in `MerkleLog__Replicas`; the app does not read
-it yet.
+## The shop image and its audit trail
+
+`myshop-web` is built by the CI (`.github/workflows/image.yml`) for amd64 and arm64 and pushed to
+`ghcr.io/namularbre/myshop-web` (tags `latest` and `sha-<commit>` on master). `myshop/kustomization.yaml`
+points at it, so any cluster can pull it. After the first build, make the package public on GitHub
+(Packages → myshop-web → Package settings → Change visibility), or add an image pull secret.
+
+The web pods ship their logs to the **real** Merkle Log Service, the one of the MerkleTree repo
+(`kubectl apply -k deploy/k8s/overlays/hyperv` or `overlays/rpi` there), through its client service
+`http://merkle-log-api.merkle-log.svc.cluster.local`. They need the writer key whose SHA-256 is
+`Auth__ApiKeys__shop` on the log service, in a secret that is never committed:
+
+```bash
+kubectl -n myshop create secret generic merkle-log-writer --from-literal=api-key="$MERKLE_WRITER_KEY"
+kubectl -n myshop rollout restart statefulset/web     # if the pods started before the secret
+```
+
+Without it the shop still runs: the log service answers 401, the logs wait in each pod's buffer and
+`/health` reports `merkle-log: Degraded`.
+
+`web` is a StatefulSet so that each pod keeps its name (`web-0..2`, the `source` of its log entries)
+and its own buffer volume (`merkle-spool-web-N`) when it is rescheduled. The migrator Job does not
+ship its logs.
+
+> The MerkleTree deployment and `deploy/k8s/merkle-log` here both use the namespace `merkle-log`.
+> Deploy one or the other, not both.
 
 ## Local cluster
 
@@ -67,7 +91,6 @@ NetworkPolicy must be enforced by the cluster for the partition scenarios to wor
 
 ```bash
 minikube start --nodes 3 --cni calico
-minikube image build -t myshop-web:dev -f src/MyShop.Web/Dockerfile .
 minikube image load merkle-log-replica:dev merkle-auditor:dev merkle-log-client:dev
 kubectl apply -k deploy/k8s
 ```
@@ -80,8 +103,7 @@ kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 nodes: [{role: control-plane}, {role: worker}, {role: worker}]
 EOF
-docker build -t myshop-web:dev -f src/MyShop.Web/Dockerfile .
-kind load docker-image --name merkle myshop-web:dev merkle-log-replica:dev merkle-auditor:dev merkle-log-client:dev
+kind load docker-image --name merkle merkle-log-replica:dev merkle-auditor:dev merkle-log-client:dev
 kubectl apply -k deploy/k8s
 ```
 
@@ -116,7 +138,7 @@ auditor's reports when you measure.
 How the partition works: `components/partition/networkpolicy.yaml` is always installed but
 selects no pod until one is labelled `merkle-partition=b`. Labelled pods only reach other
 labelled pods (in any namespace), plus DNS and the Citus coordinator. Anything can be put on
-side B, including a shop pod: `chaos/partition.sh log-replica-2 myshop/<web-pod-name>`.
+side B, including a shop pod: `chaos/partition.sh log-replica-2 myshop/web-2`.
 The same thing without the scripts:
 
 ```bash

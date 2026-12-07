@@ -20,7 +20,10 @@ resources:
 components:
   - ../components/partition
 
-# The web image is built locally (see README). Point this at a registry to deploy elsewhere.
+# Built and pushed by the CI (.github/workflows/image.yml) for amd64 and arm64: each node pulls its own architecture.
+# Pin a fixed "sha-<commit>" tag for a reproducible deployment (ArgoCD then rolls out on each change of the tag).
+# To test a local build instead:  kustomize edit set image myshop-web=myshop-web:dev  (and imagePullPolicy IfNotPresent)
 images:
   - name: myshop-web
-    newTag: dev
+    newName: ghcr.io/namularbre/myshop-web
+    newTag: latest
