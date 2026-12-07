@@ -36,6 +36,12 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Image names must be lowercase, and the owner is "Namularbre".
+      - id: image
+        run: echo "name=ghcr.io/${OWNER,,}/citus:${CITUS_VERSION}-pg${PG_MAJOR}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
       # Pull requests only check that the image builds, for both platforms.
       - uses: docker/build-push-action@v6
         with:
@@ -45,6 +51,6 @@ jobs:
             CITUS_VERSION=${{ env.CITUS_VERSION }}
             PG_MAJOR=${{ env.PG_MAJOR }}
           push: ${{ github.event_name != 'pull_request' }}
-          tags: ghcr.io/${{ github.repository_owner }}/citus:${{ env.CITUS_VERSION }}-pg${{ env.PG_MAJOR }}
+          tags: ${{ steps.image.outputs.name }}
           cache-from: type=gha,scope=citus
           cache-to: type=gha,mode=max,scope=citus
