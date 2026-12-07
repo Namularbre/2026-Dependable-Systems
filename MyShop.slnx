@@ -12,10 +12,12 @@
     <Project Path="src/MyShop.Application/MyShop.Application.csproj" />
     <Project Path="src/MyShop.Infrastructure.Persistence/MyShop.Infrastructure.Persistence.csproj" />
     <Project Path="src/MyShop.Web/MyShop.Web.csproj" />
+    <Project Path="src/MerkleLog.Logging/MerkleLog.Logging.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MyShop.Domain.Tests/MyShop.Domain.Tests.csproj" />
     <Project Path="tests/MyShop.Application.Tests/MyShop.Application.Tests.csproj" />
     <Project Path="tests/MyShop.Infrastructure.Tests/MyShop.Infrastructure.Tests.csproj" />
+    <Project Path="tests/MerkleLog.Logging.Tests/MerkleLog.Logging.Tests.csproj" />
   </Folder>
 </Solution>

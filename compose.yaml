@@ -24,6 +24,11 @@ x-web-env: &web-env
   Database__MigrateOnStartup: "false"
   Seed__AdminEmail: admin@myshop.local
   Seed__AdminPassword: Admin123!
+  # Audit trail (Merkle Log Service). Off while MERKLE_LOG_URL is empty. With the MerkleTree compose running on
+  # the same machine: MERKLE_LOG_URL=http://host.docker.internal:8080 and MERKLE_WRITER_KEY=<the writer key>.
+  MerkleLog__Url: ${MERKLE_LOG_URL:-}
+  MerkleLog__ApiKey: ${MERKLE_WRITER_KEY:-}
+  MerkleLog__SpoolDirectory: /var/lib/merkle-log   # one sub-folder per replica, on the merkle-spool volume
 
 x-web: &web
   image: myshop-web
@@ -31,6 +36,9 @@ x-web: &web
     context: .
     dockerfile: src/MyShop.Web/Dockerfile
   restart: unless-stopped
+  # Logs waiting for the Merkle log survive a restart of the container.
+  volumes: [merkle-spool:/var/lib/merkle-log]
+  extra_hosts: ["host.docker.internal:host-gateway"]
   depends_on:
     migrator:
       condition: service_completed_successfully
@@ -96,6 +104,7 @@ services:
     depends_on: [web1, web2, web3]
 
 volumes:
+  merkle-spool:
   citus-coordinator:
   citus-worker1:
   citus-worker2:

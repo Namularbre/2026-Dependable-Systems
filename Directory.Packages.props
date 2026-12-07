@@ -7,6 +7,10 @@
         <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="$(EfVersion)"/>
         <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(EfVersion)"/>
 
+        <!-- Merkle log provider -->
+        <PackageVersion Include="Microsoft.Extensions.Logging.Configuration" Version="$(EfVersion)"/>
+        <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="$(EfVersion)"/>
+
         <!-- Persistence -->
         <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3"/>
         <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="$(EfVersion)"/>
