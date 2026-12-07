@@ -1,12 +1,23 @@
-# Exposes the shop through the cluster's default ingress controller (if it has one).
+# Exposes the shop through Traefik (the default ingress controller of k3s) on http://myshop.domaine.cluster.
+# The name must resolve to a node running Traefik: a DNS record, or a line in the hosts file of the client
+# (e.g. "192.168.1.50 myshop.domaine.cluster").
+# Another host name: change it here, or patch it from an overlay / the ArgoCD Application (kustomize patches).
 # Without an ingress controller, use:  kubectl -n myshop port-forward svc/web 8080:80
+#
+# The app runs behind Traefik: it reads X-Forwarded-For/Proto/Host (UseForwardedHeaders in Program.cs), and every
+# request can go to any web pod (no sticky session needed, see README.md "How the app is stateless").
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: web
+  annotations:
+    # HTTP only for now (Traefik's "web" entrypoint, port 80).
+    traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
+  ingressClassName: traefik
   rules:
-    - http:
+    - host: myshop.domaine.cluster
+      http:
         paths:
           - path: /
             pathType: Prefix
