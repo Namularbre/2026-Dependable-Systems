@@ -1,0 +1,56 @@
+# Builds Citus from source for amd64 and arm64 (deploy/citus/Dockerfile) and pushes it to
+# ghcr.io/<owner>/citus:<citus>-pg<postgres>. citusdata/citus only exists for amd64, so the Raspberry Pi cluster
+# needs this one. Runs only when the image changes; the arm64 compile runs under QEMU (expect ~15-30 min uncached).
+name: citus-image
+
+on:
+  push:
+    branches: [master]
+    paths: [deploy/citus/**, .github/workflows/citus-image.yml]
+  pull_request:
+    branches: [master]
+    paths: [deploy/citus/**, .github/workflows/citus-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  CITUS_VERSION: 13.0.3
+  PG_MAJOR: "17"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Image names must be lowercase, and the owner is "Namularbre".
+      - id: image
+        run: echo "name=ghcr.io/${OWNER,,}/citus:${CITUS_VERSION}-pg${PG_MAJOR}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      # Pull requests only check that the image builds, for both platforms.
+      - uses: docker/build-push-action@v6
+        with:
+          context: deploy/citus
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            CITUS_VERSION=${{ env.CITUS_VERSION }}
+            PG_MAJOR=${{ env.PG_MAJOR }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.image.outputs.name }}
+          cache-from: type=gha,scope=citus
+          cache-to: type=gha,mode=max,scope=citus
