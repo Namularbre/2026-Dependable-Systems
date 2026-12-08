@@ -1,10 +1,20 @@
 # One-shot job: applies the EF migrations (incl. Citus distribution), creates the shared
 # data-protection key and seeds the admin + demo items. Same role as the compose "migrator".
 # The seeding is idempotent, so the job can be deleted and re-applied safely.
+#
+# ArgoCD: a Job's pod template is immutable, so a changed image cannot be patched in place ("field is immutable").
+# As a Sync hook, ArgoCD deletes the previous Job and creates a new one on every sync instead, so the migrations
+# also run again after each new image. "Sync" and not "PreSync": on the first deployment the Job waits for the
+# coordinator, which a PreSync hook would run before (and wait forever). Same sync wave as Citus and web (0): web
+# waits for the seeded catalog, so putting the Job in a later wave would block the sync.
+# With plain kubectl the annotations are ignored: delete the Job before re-applying a changed one.
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: migrator
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 6
   ttlSecondsAfterFinished: 86400
