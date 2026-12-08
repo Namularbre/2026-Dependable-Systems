@@ -112,7 +112,7 @@ Then:
 ```bash
 kubectl get pods -A -l 'app.kubernetes.io/part-of in (myshop,merkle-log)' -o wide
 kubectl -n myshop port-forward svc/web 8080:80          # shop on http://localhost:8080
-                                                         # or http://myshop.domaine.cluster through Traefik (myshop/ingress.yaml)
+                                                         # or http://myshop.cluster.home.lan through Traefik (myshop/ingress.yaml)
 kubectl -n merkle-log port-forward svc/auditor 7100      # auditor on http://localhost:7100
 ```
 
