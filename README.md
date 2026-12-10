@@ -256,6 +256,14 @@ ILogger.Log ──► RFC 5424 line + sequenceId ──► disk buffer ──►
    number, so the loss is visible as a gap rather than silent.
 8. **Shutdown.** The provider keeps sending for up to 5 s; what is left stays on disk and is sent at the next start.
 
+### Watching it
+
+- **Backoffice → Audit trail** (`/Backoffice/AuditTrail`, admin only) reads the latest 2,000 entries of the log and
+  shows, per source (pod): the number of entries, the sequenceId range and the **gaps** (lost entries), plus the
+  latest entries and the state of the provider of the pod that served the page. It refreshes every 15 s.
+- **`GET /health`** returns JSON; its `merkle-log` check carries the provider's counters (`delivered`,
+  `buffered_bytes`, `last_acknowledged_sequence`, `rejected`, `dropped`).
+
 What is shipped is set like any logging provider, under `Logging:MerkleLog:LogLevel`. By default: MyShop's business
 events (`Information` and above), Identity's sign-in events, and warnings and errors from everything else. Request
 logs are not shipped.
