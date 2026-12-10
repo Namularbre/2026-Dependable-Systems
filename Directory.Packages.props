@@ -1,6 +1,6 @@
 <Project>
     <PropertyGroup>
-        <EfVersion>10.0.14</EfVersion>
+        <EfVersion>10.0.16</EfVersion>
     </PropertyGroup>
     <ItemGroup>
         <!-- Application -->
