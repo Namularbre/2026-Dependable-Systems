@@ -1,0 +1,92 @@
+@using MerkleLog.Logging
+@model MyShop.Web.Areas.Backoffice.Controllers.AuditTrailViewModel
+@{
+    ViewData["Title"] = "Audit trail";
+    var p = Model.Provider;
+    string[] severities = ["emerg", "alert", "crit", "error", "warning", "notice", "info", "debug"];
+}
+<meta http-equiv="refresh" content="15">
+
+<h1 class="mb-1">Audit trail</h1>
+<p class="text-muted">Logs shipped to the Merkle Log Service. The page refreshes every 15 s.</p>
+
+<h2 class="h5 mt-4">This pod: @Model.Instance</h2>
+@if (!p.Enabled)
+{
+    <p class="text-muted">Shipping is off on this pod (MerkleLog:Url is empty).</p>
+}
+else
+{
+    <table class="table table-sm w-auto">
+        <tr><th>Status</th><td>
+            @if (p.Dropped > 0) { <span class="badge bg-danger">entries dropped</span> }
+            else if (p.FailingSince is not null) { <span class="badge bg-warning text-dark">buffering</span> }
+            else { <span class="badge bg-success">delivering</span> }
+        </td></tr>
+        <tr><th>Source</th><td><code>@p.Source</code></td></tr>
+        <tr><th>Delivered since start</th><td>@p.Delivered</td></tr>
+        <tr><th>Waiting on disk</th><td>@p.BufferedBytes bytes</td></tr>
+        <tr><th>Last acknowledged sequenceId</th><td>@p.LastAcknowledgedSequenceId (next: @p.NextSequenceId)</td></tr>
+        <tr><th>Refused / dropped</th><td>@p.Rejected / @p.Dropped</td></tr>
+        @if (p.FailingSince is not null)
+        {
+            <tr><th>Failing since</th><td>@p.FailingSince.Value.ToString("u"): @p.LastError</td></tr>
+        }
+    </table>
+    <p class="small text-muted">Only the pod that serves this page is shown here; refresh to land on another one, or read the table below, which comes from the log itself.</p>
+}
+
+@if (Model.Error is not null)
+{
+    <div class="alert alert-warning">@Model.Error</div>
+}
+else if (Model.Window is { } w)
+{
+    <h2 class="h5 mt-4">Sources in the log</h2>
+    <p class="text-muted small">Last @w.Entries.Count entries (indexes @w.FirstIndex to @(w.TreeSize - 1) of @w.TreeSize). A gap is a range of sequenceIds that never reached the log: lost entries.</p>
+    <table class="table table-sm">
+        <thead><tr><th>Source</th><th>Entries</th><th>sequenceId</th><th>Last entry</th><th>Gaps</th></tr></thead>
+        <tbody>
+        @foreach (var s in w.Sources)
+        {
+            <tr>
+                <td><code>@s.Source</code></td>
+                <td>@s.Entries</td>
+                <td>@s.FirstSequenceId – @s.LastSequenceId</td>
+                <td>@s.LastReceivedAt.ToString("u")</td>
+                <td>
+                    @if (s.Gaps.Count == 0 && s.Restarts == 0) { <span class="badge bg-success">none</span> }
+                    else
+                    {
+                        @if (s.Gaps.Count > 0)
+                        {
+                            <span class="badge bg-danger">@s.Missing missing</span>
+                            <span class="small">@string.Join(", ", s.Gaps.Take(5).Select(g => g.From == g.To ? $"{g.From}" : $"{g.From}–{g.To}"))@(s.Gaps.Count > 5 ? "…" : "")</span>
+                        }
+                        @if (s.Restarts > 0) { <span class="badge bg-warning text-dark">@s.Restarts restart(s)</span> }
+                    }
+                </td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    <h2 class="h5 mt-4">Latest entries</h2>
+    <table class="table table-sm small">
+        <thead><tr><th>Index</th><th>Received</th><th>Source</th><th>seq</th><th>Level</th><th>Message</th></tr></thead>
+        <tbody>
+        @foreach (var e in w.Entries.AsEnumerable().Reverse().Take(50))
+        {
+            var msg = e.Message;
+            <tr>
+                <td>@e.Index</td>
+                <td class="text-nowrap">@e.ReceivedAt.ToString("HH:mm:ss")</td>
+                <td><code>@e.Source</code></td>
+                <td>@e.SequenceId</td>
+                <td>@(e.Severity is int sev ? severities[sev] : "")</td>
+                <td>@(msg.Length > 200 ? msg[..200] + "…" : msg)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}

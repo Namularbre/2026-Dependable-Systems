@@ -52,6 +52,14 @@ builder.Services.AddHttpLogging(o => o.LoggingFields =
     HttpLoggingFields.RequestMethod | HttpLoggingFields.RequestPath |
     HttpLoggingFields.ResponseStatusCode | HttpLoggingFields.Duration);
 
+// Reads the Merkle log for the backoffice audit trail page (the read API is public).
+builder.Services.AddHttpClient(MyShop.Web.Areas.Backoffice.Controllers.AuditTrailController.HttpClientName, (sp, client) =>
+{
+    string url = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<MerkleLogOptions>>().Value.Url ?? "";
+    if (url.Length > 0) client.BaseAddress = new Uri(url.EndsWith('/') ? url : url + "/");
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<ShopDbContext>()
     .AddCheck<MerkleLogHealthCheck>("merkle-log");
@@ -95,7 +103,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapStaticAssets();
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions
+{
+    ResponseWriter = HealthJson.WriteAsync, // status of each check with its data (e.g. merkle-log counters), as JSON
+});
 
 app.MapControllerRoute(
         name: "areas",
