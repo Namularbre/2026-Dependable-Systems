@@ -17,7 +17,7 @@ public sealed class UseCaseTests
     private BackofficeItemService Backoffice => new(_items, _movements, _uow, NullLogger<BackofficeItemService>.Instance);
     private CartService Carts => new(_carts, _items, _uow, NullLogger<CartService>.Instance);
     private CheckoutService Checkout => new(_carts, _items, _orders, _movements, _uow, new FixedTime(Now), NullLogger<CheckoutService>.Instance);
-    private CatalogService Catalog => new(_items);
+    private CatalogService Catalog => new(_items, NullLogger<CatalogService>.Instance);
 
     [Fact]
     public async Task Create_with_initial_stock_records_a_refill_movement()
