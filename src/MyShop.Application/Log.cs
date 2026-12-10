@@ -30,6 +30,9 @@ internal static partial class Log
     [LoggerMessage(1201, LogLevel.Warning, "Checkout failed for user {UserId}: {ErrorCode} {ErrorMessage}")]
     public static partial void CheckoutFailed(this ILogger logger, Guid userId, string errorCode, string errorMessage);
 
+    [LoggerMessage(1300, LogLevel.Information, "Item {ItemId} '{Name}' viewed")]
+    public static partial void ItemViewed(this ILogger logger, Guid itemId, string name);
+
     [LoggerMessage(1900, LogLevel.Warning, "Use case {UseCase} rejected: {ErrorCode} {ErrorMessage}")]
     public static partial void UseCaseRejected(this ILogger logger, string useCase, string errorCode, string errorMessage);
 
